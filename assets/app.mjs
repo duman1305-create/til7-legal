@@ -900,9 +900,8 @@ const EN_L={kk:'Kazakh',zh:'Chinese',ru:'Russian',en:'English',de:'German',fr:'F
 const EN_C={KZ:'Kazakhstan',CN:'China',UZ:'Uzbekistan',KG:'Kyrgyzstan',RU:'Russia (Moscow)',TR:'Türkiye',DE:'Germany',PH:'Philippines',GB:'United Kingdom',US:'United States'};
 async function loadCatalog(){
   try{
-    const ls=await q(sb.from('languages').select('code,name_zh,name_native,sort').eq('active',true).order('sort'));
+    const [ls,cs]=await Promise.all([q(sb.from('languages').select('code,name_zh,name_native,sort').eq('active',true).order('sort')).catch(()=>null),q(sb.from('countries').select('code,name_zh,tz,sort').eq('active',true).order('sort')).catch(()=>null)]);
     if(ls&&ls.length){Object.keys(LANGS).forEach(k=>delete LANGS[k]);ls.forEach(r=>{LANGS[r.code]={zh:r.name_zh,en:EN_L[r.code]||r.name_native||r.name_zh}})}
-    const cs=await q(sb.from('countries').select('code,name_zh,tz,sort').eq('active',true).order('sort'));
     if(cs&&cs.length){COUNTRIES.length=0;cs.forEach(r=>COUNTRIES.push([r.code,r.tz,EN_C[r.code]||r.name_zh]))}
   }catch(e){/* keep built-in lists */}
 }
@@ -956,7 +955,7 @@ function normTeacher(r){
 const teacherById=id=>S.teachers.find(x=>x.id===id);
 
 /* ---------- data loaders ---------- */
-async function loadCfg(){S.cfg=await q(sb.from('platform_settings').select('*').eq('id',1).single());try{const contract=await rpc('web_contract');S.bookingReady=isWebContract(contract)&&contract.student_booking==='book_lesson_for_student'&&contract.recovery==='my_booking_request';}catch{S.bookingReady=false;}}
+async function loadCfg(){const [cfg,contract]=await Promise.all([q(sb.from('platform_settings').select('*').eq('id',1).single()),rpc('web_contract').catch(()=>null)]);S.cfg=cfg;S.bookingReady=isWebContract(contract)&&contract.student_booking==='book_lesson_for_student'&&contract.recovery==='my_booking_request';}
 let teacherLoadFrame=0,publicReviewFrame=0;
 async function loadTeachers(force){
   if(!force&&S.teachers.length&&Date.now()-S.teachersAt<15000)return;
@@ -1385,7 +1384,7 @@ async function navigate(name,params,options={}){
   lastHash=location.hash;window.scrollTo(0,0);
   if(!READY||name==='help'){S.loading=false;render();if(options.focusHeading)focusRouteHeading($('#main'));return;}
   S.loading=true;render();
-  try{if(!S.cfg){await loadCfg();await loadCatalog();}if(LOADERS[name])await LOADERS[name](S.route.params);}catch(e){if(my===navId)S.error='load_failed';}
+  try{if(!S.cfg)await Promise.all([loadCfg(),loadCatalog()]);if(LOADERS[name])await LOADERS[name](S.route.params);}catch(e){if(my===navId)S.error='load_failed';}
   if(my!==navId)return;S.loading=false;render();if(options.focusHeading)focusRouteHeading($('#main'));
 }
 function restoreRoute(){if(authCallback(location.href).present){location.reload();return;}if(location.hash===lastHash)return;const route=parseRoute(location.hash);if(route.name==='teachers')S.filters=route.filters;S.resultPage=1;navigate(route.name,route.params,{history:'none'});}
@@ -1993,7 +1992,7 @@ document.addEventListener('focusin',e=>{keepFocusedWorkspaceLinkVisible(e.target
  }catch(e){authIssue=callback.present?'auth_link_expired':authError(e);identity(null);if(!PREVIEW&&authIssue==='auth_session_expired')await sb.auth.signOut({scope:'local'}).catch(()=>{});}
  authBooted=true;
  if(callback.present)history.replaceState(null,'',clearAuthCallback(location.href));
- try{await loadCfg();await loadCatalog();await loadMe();}
+ try{await Promise.all([loadCfg(),loadCatalog(),loadMe(),['home','teachers'].includes(route.name)?loadTeachers().catch(()=>{}):null]);}
  catch{S.error='load_failed';S.loading=false;render();return;}
  await navigate(route.name,route.params,{history:'replace'});
  if(callback.error||authIssue==='auth_link_expired'){S.modal={type:'auth',mode:'reset',err:t('auth_link_expired'),info:''};renderModal();}

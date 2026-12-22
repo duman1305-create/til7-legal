@@ -8,7 +8,8 @@ a02225e603231747a86ca8f63c3a3552f14be8e0fb5e9debc5dafd986f630be8  ./site/assets/
 a983beaebcb2fe320e34bf6eb1ccf86c0aec22291799e6b16799ba02914561c4  ./site/assets/admin-materials.js
 a6d2d4284ebe41223e7f5952c43ec7585e7713a769d172b5806cb7736ad12111  ./site/assets/admin-mfa.js
 ccc9ed694fe44b610409834218dfe1401e49df77f293650c1a71d07ab38b0366  ./site/assets/admin-refunds.js
-70219e19e9ea88302114b104e5286744f8b040a8eed66a1c1a4dffc96c5096b5  ./site/assets/app.mjs
+a539d7684c8cf474a5a7f2e1401a0cc0ee7249d50d0414105604e1d00d25c48d  ./site/assets/app.bundle.mjs
+8c6b5195823c87bdcfe1e9be0c76815e576b38aceaa050fb7a4d1f91bdf9a4d7  ./site/assets/app.mjs
 0d10b76815f84f74199f1010f98649162b24400bd5938188e0ac6f75c69ea4ac  ./site/assets/auth.mjs
 f902bcec40854985ad7d705ab24a2937e80f900116679a2e18a671c3b5854920  ./site/assets/base.css
 2b683d353ed0685c0d9976824e7a7355c39205b84778b582b9eb0972bdf8d22a  ./site/assets/board-image-bytes.mjs
@@ -310,7 +311,7 @@ f730af2d290c4e14f831ed2592a0acff5a708ff749dad5060a43514bba69ff55  ./site/assets/
 732765c11c5fdaaff6a66a1bc201896bf73bdb85253faaa5269866bd02e690cd  ./site/config.js
 f748ca7f7ac36e4375c0cb7ff62a6e2afd1f2f29f4294be4e8c408648e31286e  ./site/dict/privacy.html
 62ea2dd1d6ce6be01c1eb1639d77beb9ab2b5436fea7a2a6a30ff8f71ff4dfc6  ./site/dict/support.html
-daa3dc59a06a6b3838aa622d13822f0d39ce80ce8b2dc9c25387c6bd093f98e3  ./site/index.html
+fef509a94676e41f7e8a8ec029a18992703918a567fc7dc7408bf7de1fe7ecc8  ./site/index.html
 8c8472ab65062ffef255dff398d5e14e7ab0b61fc834cd3040ab3f0625e7c29f  ./site/keyboard/index.html
 4e990ec2875bebe1c69d5271d5ec59045b38ada484cb83346c52ce299b58df6b  ./site/keyboard/kb-hero.png
 e5cfa70842c7e12dbf86d114f83bef8fce72afd360a45af39fa41edf895d337f  ./site/keyboard/privacy.html
@@ -318,5 +319,5 @@ e5cfa70842c7e12dbf86d114f83bef8fce72afd360a45af39fa41edf895d337f  ./site/keyboar
 166bfbf40a5289d14f8029da572a44dc68a630f6ebc72cccc1ba80d3722a635b  ./site/robots.txt
 589d68cbe4e548ff7b470f475d0291e6acf3be08f54c98cdefe42f176c7179e3  ./site/support.html
 250511a3f43c76ea36d199a62faf4f5cf0c9e54089311abee17b948e4a30f79b  ./site/terms.html
-2ca8e5ee9d187da1a73219eb71f34670287551b6d41bf9f84ccc4da485fdbb88  ./install.sh
+d29a01129c5569ce403eb5fba4c7c5fba6003c5d7207a957d011aeb869ae86fc  ./install.sh
 16c307c94c54bb06f73e93c5bc507de7d6dc9ce37990b35b32b2a3c36885d67b  ./README.md

@@ -68,6 +68,9 @@ site_block() { cat <<EOF
   add_header X-Content-Type-Options nosniff always;
   add_header Referrer-Policy strict-origin-when-cross-origin always;
   location /.well-known/acme-challenge/ { root /var/www/acme; }
+  gzip on; gzip_comp_level 5; gzip_min_length 1024; gzip_vary on;
+  gzip_types text/css application/javascript text/javascript application/json image/svg+xml;
+  location /assets/ { add_header Cache-Control "public, max-age=3600" always; add_header X-Content-Type-Options nosniff always; try_files \$uri =404; }
   if (\$host = admin.til7.com) { rewrite ^/\$ /admin.html last; }
   location = /config.js { add_header Cache-Control "no-cache" always; add_header X-Content-Type-Options nosniff always; }
   location ~* \.(html)\$ { add_header Cache-Control "no-cache" always; add_header X-Content-Type-Options nosniff always; }
