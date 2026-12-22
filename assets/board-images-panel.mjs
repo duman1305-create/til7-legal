@@ -1,0 +1,24 @@
+import {createBoardImages,visibleBoardImages} from './board-images.mjs';import {encodeImageBytes} from './board-image-bytes.mjs';
+export function createWebBoardImagesPanel(o){
+ const doc=o.document;let root=null,nodes=null,closed=false,paint=0,revoking=false;
+ const live=()=>!closed&&root?.isConnected!==false&&o.active()&&o.visible();
+ const c=createBoardImages({...o,onChange:()=>{if(!revoking){draw();o.onUpdate?.();}}});
+ function clearPixels(){if(nodes){nodes.preview.removeAttribute('src');nodes.input.value='';}o.background?.(null);}
+ function draw(){if(!root)return;if(!live()){clearPixels();if(nodes){nodes.controls.replaceChildren();nodes.original.replaceChildren();nodes.status.textContent='';nodes.error.textContent='';nodes.input.disabled=true;}return;}paint++;const s=c.state;
+  if(!nodes){nodes={};const add=(key,tag,text='')=>{const e=doc.createElement(tag);e.textContent=text;root.append(e);nodes[key]=e;return e;};add('title','h3','本课共享图片');add('help','p','请先明确保存一笔，绑定本课双方。只选择你有权共享的静态8位RGB/RGBA PNG，最多256KB、1024×1024；每课历史最多8张。服务会解码并去除附加元数据，尚不支持JPEG、动画、调色板或交错PNG。最新未撤图片铺底，原笔画保持；撤图不删除原笔画。');add('status','p').setAttribute('role','status');add('error','p').setAttribute('role','alert');
+   const label=add('label','label','选择本页图片（不会自动上传）'),input=doc.createElement('input');input.type='file';input.accept='image/png';input.setAttribute('aria-label','选择本页PNG图片');label.append(input);nodes.input=input;input.addEventListener('change',()=>{if(!live()||nodes?.input!==input||o.editBlocked?.()===true)return;const files=Array.from(input.files??[]),file=files[0];void c.select(async()=>{if(files.length!==1||!file||file.type!=='image/png'||!Number.isSafeInteger(file.size)||file.size<67||file.size>262144)throw Error('invalid_image_content');const value=await file.arrayBuffer();if(!live()||nodes?.input!==input||value.byteLength!==file.size)throw Error('scope_changed');return encodeImageBytes(new Uint8Array(value));},c.state.frame).finally(()=>{input.value='';});});
+   const preview=add('preview','img');preview.alt='仅本页待共享图片预览';preview.style.maxWidth='100%';preview.style.maxHeight='240px';add('controls','div');add('original','section');}
+  const busy=s.busy||o.blocked?.()===true,p=paint,f=s.frame,editing=busy||o.editBlocked?.()===true,can=s.loaded&&s.snapshot?.can_draw&&!s.pending&&!s.error;
+  nodes.input.disabled=editing||!can||!!s.draft||(s.snapshot?.events.filter(e=>e.kind==='image').length??0)>=8;
+  if(s.draft)nodes.preview.src='data:image/png;base64,'+s.draft;else nodes.preview.removeAttribute('src');nodes.preview.hidden=!s.draft;
+  o.background?.(s.content?'data:image/png;base64,'+s.content.base64:null);
+  nodes.status.textContent=(s.busy?'图片核对进行中。 ':o.blocked?.()===true?'请先结束本页笔画或其他操作。 ':'')+(s.loaded?'图片操作 '+s.snapshot.head+'/16。'+(!s.snapshot.can_draw?'本课图片当前只读，或请先保存第一笔。':''):'')+(s.draft?(s.pending?'本页预览与原请求一起保留，请先核实原编号。':'本页预览未上传，请核对并声明有权共享。'):'');nodes.error.textContent=s.error?'图片尚未确认；检查PNG格式/尺寸并核原请求，不会自动重发。':'';
+  nodes.controls.replaceChildren();nodes.original.replaceChildren();
+  const button=(parent,label,off,fn)=>{const b=doc.createElement('button');b.type='button';b.className='btn ghost';b.textContent=label;b.disabled=!!off;parent.append(b);b.addEventListener('click',()=>{if(live()&&p===paint&&!b.disabled&&o.blocked?.()!==true)void fn();});};
+  button(nodes.controls,'读取本课图片与原请求',busy,()=>c.read(true,f));button(nodes.controls,s.sync?'停止图片前台同步':'开启图片前台每3秒同步',busy||!s.loaded||!!s.draft||!!s.pending,()=>c.sync(!s.sync,f));
+  button(nodes.controls,s.consent?'已确认有权向本课双方共享':'我确认有权向本课双方共享',editing||!can||!s.draft,()=>c.consent(!s.consent,f));button(nodes.controls,'明确保存本页图片',editing||!can||!s.draft||!s.consent,()=>c.save('image',null,f));button(nodes.controls,'放弃本页图片预览',busy||!s.draft||!!s.pending,()=>{if(o.confirmDiscard?.()===true)c.discard(f);});
+  const mine=visibleBoardImages(s.snapshot?.events??[]).filter(e=>e.actor===o.actor).at(-1);button(nodes.controls,'撤回本人最近图片（保留笔画）',editing||!can||!!s.draft||!mine,()=>{if(o.confirmHide?.()===true)return c.save('hide',mine.seq,f);});
+  if(s.pending){const e=doc.createElement('p');e.textContent='图片原课程：'+s.pending.booking+' · 原请求：'+s.pending.request+(s.receipt?.found?' · '+s.receipt.receipt.code:' · 结果待核');nodes.original.append(e);button(nodes.original,'只核对原图片请求',busy,()=>c.inspect(false,f));button(nodes.original,'明确封口未落账的原图片请求',busy||s.receipt?.found!==false,()=>{if(o.confirmClose?.()===true)return c.inspect(true,f);});button(nodes.original,'核实清理本机原图片编号',busy||!s.receipt?.found,()=>c.clear(f));}
+ }
+ return{mount(el){if(root!==el){clearPixels();root?.replaceChildren();root=el;nodes=null;}draw();},refresh:draw,get state(){return c.state;},allowLeave:()=>c.allowLeave(),shouldWarnLeave:()=>c.shouldWarnLeave(),invalidate(){revoking=true;try{c.invalidate();clearPixels();draw();}finally{revoking=false;}},close(){if(closed)return;closed=true;c.close();clearPixels();root?.replaceChildren();root=null;nodes=null;}};
+}

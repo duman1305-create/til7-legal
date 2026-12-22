@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>til7 管理后台</title>
+<style>
+:root{--paper:#F3F8F8;--surface:#fff;--ink:#10252B;--muted:#58707A;--line:#D8E3E5;--brand:#087D8D;--brand-h:#066572;--soft:#DDF1F4;--saffron:#E8A62A;--danger:#B93A28;--ok:#1B7F55}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.hdr{display:flex;align-items:center;gap:16px;padding:12px 24px;background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.logo{font-weight:800;font-size:22px;letter-spacing:-.03em}.logo b{color:#9A6510}
+.hdr .sp{flex:1}.muted{color:var(--muted)}.small{font-size:13px}
+.layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;max-width:1240px;margin:0 auto;padding:24px}
+.nav{display:flex;flex-direction:column;gap:4px;position:sticky;top:80px;align-self:start}
+.nav button{text-align:left;border:0;background:transparent;padding:10px 14px;border-radius:8px;cursor:pointer;color:var(--muted);font-weight:500}
+.nav button:hover{background:var(--soft);color:var(--ink)}.nav button[aria-current=true]{background:var(--soft);color:var(--ink);font-weight:700}
+.badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:var(--saffron);color:#10252B;font-size:12px;font-weight:700;text-align:center;margin-left:6px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 10px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.stat small{color:var(--muted);display:block}.stat b{font-size:24px}
+.btn{border:0;background:var(--brand);color:#fff;padding:9px 16px;border-radius:8px;font-weight:700;cursor:pointer}
+.btn:hover{background:var(--brand-h)}.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}.btn.ghost:hover{background:var(--soft)}
+.btn.danger{background:var(--danger)}.btn.sm{padding:5px 11px;font-size:13px}.btn[disabled]{opacity:.5;cursor:not-allowed}
+input,select,textarea{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 10px;width:100%}
+textarea{min-height:90px;resize:vertical}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px;font-weight:500}
+.f{margin-bottom:12px}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}.row>.f{flex:1;min-width:160px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{color:var(--muted);font-weight:500;font-size:12px}td input{padding:5px 8px}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--soft)}
+.tag.ok{background:#DDF3E8;color:var(--ok)}.tag.bad{background:#F8E0DB;color:var(--danger)}.tag.warn{background:#FCEFD3}
+.codes{font-family:ui-monospace,Menlo,monospace;font-size:14px;background:var(--paper);border:1px dashed var(--line);border-radius:8px;padding:10px;white-space:pre-wrap}
+.login{max-width:380px;margin:12vh auto;padding:0 20px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;z-index:20;max-width:90vw}
+#toast.show{opacity:1}.err{color:var(--danger);margin:8px 0}.scroll{overflow-x:auto}
+@media(max-width:820px){.layout{grid-template-columns:1fr;padding:12px}.nav{flex-direction:row;overflow-x:auto;position:static}.nav button{white-space:nowrap}}
+</style>
+</head>
+<body>
+<div id="app"></div><div id="toast" role="status"></div>
+<script src="assets/vendor/supabase-2.45.4/supabase.js"></script>
+<script src="config.js"></script>
+<script src="assets/admin-refunds.js"></script>
+<script src="assets/admin-materials.js"></script>
+<script src="assets/admin-disputes.js"></script>
+<script src="assets/admin-mfa.js"></script>
+<script>
+(function(){
+'use strict';
+const CFG=window.TIL7_CONFIG||{};
+const sb=window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY);
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S={user:null,admin:false,tab:'overview',loading:false,err:'',d:{}};
+let tt;
+function toast(m){const el=$('#toast');el.textContent=m;el.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('show'),3200)}
+async function rpc(n,a){const r=await sb.rpc(n,a||{});if(r.error)throw r.error;return r.data}
+async function q(p){const r=await p;if(r.error)throw r.error;return r.data}
+const ERR={note_required:'请填写备注(2–200 字):谁付的、怎么付的',request_changed:'这次提交和之前的不一致,请刷新后重新填写',application_changed:'申请资料或状态已变化，请刷新后重新核对',review_manifest_changed:'申请资料已变化，请重新核对',review_case_pending:'这位老师已有审核案件，请在新版工作台处理',invalid_teacher_approval:'备注需 4–500 字',approval_request_changed:'本次通过请求与原请求不一致，请刷新后重试',application_incomplete:'申请还没有提交完整',forbidden:'没有权限（需要审核员授权和二次验证）',user_not_found:'没有找到这个用户',pack_not_found:'课时包不存在或已停用',trial_already_used:'该用户已经领取过体验课',invalid_count:'数量需在 1 到 200 之间',invalid_amount:'金额不正确',not_found:'记录不存在',already_teacher:'该用户已经是老师',insufficient_balance:'金额超过学员的学习金余额',invalid_code:'代码格式不对(语言用 2–3 位小写字母,国家用 2 位大写字母)',invalid_name:'名称不能为空,且不能太长',invalid_tz:'时区名称不正确(例如 Europe/Berlin)',invalid_reason:'原因不正确',not_a_teacher:'该用户不是老师'};
+function em(e){const m=String((e&&e.message)||e||'');const k=Object.keys(ERR).find(x=>m.includes(x));return k?ERR[k]:('操作失败:'+m)}
+const yuan=n=>{n=Number(n||0);const v=Math.round(n*100)/100;return (v<0?'-':'')+'¥'+Math.abs(v).toFixed(Number.isInteger(Math.abs(v))?0:2)};
+const p2=n=>n<10?'0'+n:n;
+const dt=iso=>{if(!iso)return '';const d=new Date(iso);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
+const LANG={kk:'哈萨克语',zh:'中文',ru:'俄语',en:'英语'};
+const langs=o=>Object.keys(o||{}).map(k=>(LANG[k]||k)+(o[k]==='N'?'(母语)':' '+o[k])).join(' · ');
+const ST={pending:['待审核','warn'],approved:['已上架','ok'],rejected:['已拒绝','bad'],suspended:['已暂停','bad'],unused:['未使用','warn'],redeemed:['已兑换','ok'],void:['已作废','bad'],done:['已处理','ok'],cancelled:['已撤销','bad'],active:['有效',''],used_up:['已用完',''],expired:['已过期','bad'],confirmed:['已预约',''],completed:['已完成','ok'],cancelled_by_student:['学生取消',''],cancelled_late:['临近取消','warn'],cancelled_by_teacher:['老师取消',''],cancelled_by_admin:['平台取消','']};
+const tag=s=>{const t=ST[s]||[s,''];return '<span class="tag '+t[1]+'">'+esc(t[0])+'</span>'};const PCH={test:'内测支付',wechat:'微信支付',alipay:'支付宝'},PST={paid:['已支付','ok'],pending:['待支付','warn'],failed:['未完成','bad'],expired:['已过期','bad']};const financeBoundary=()=>'<div class="card" role="note" data-finance-boundary><b>对账与税务边界</b><p class="muted small">下方数字是本系统订单/内部账本汇总，不是逐笔支付渠道核销或银行结算凭证；当前未提供渠道账单导入、差异清单、结算批次总额、二次复核、到账凭证链或失败款重试。“记为已打款”只写内部账本，不会核验、发起或重试银行/渠道转账；不得把它当作到账证明。不得仅凭这些汇总申报税费或确认渠道到账。税务处理须先核实实际经营主体和经营/收款地区，并由合格专业人士确认。</p></div>';const payTable=()=>{const p=S.d.pays||[];return '<h2>支付记录(充值和购买)</h2><div class="card scroll"><table><thead><tr><th>时间</th><th>用户</th><th>内容</th><th>金额</th><th>渠道</th><th>状态</th><th>订单号</th></tr></thead><tbody>'+(p.length?p.map(x=>'<tr><td>'+dt(x.created_at)+'</td><td>'+esc(x.user_name)+'</td><td>'+(x.kind==='topup'?'充值学习金':'购买课时包')+'</td><td>'+yuan(x.amount_cny)+'</td><td>'+esc(PCH[x.channel]||x.channel)+'</td><td><span class="tag '+(PST[x.status]||['',''])[1]+'">'+esc((PST[x.status]||[x.status])[0])+'</span></td><td class="muted small">'+esc(x.out_trade_no)+'</td></tr>').join(''):'<tr><td colspan="7" class="muted">还没有支付记录</td></tr>')+'</tbody></table></div>'};const refundPanel=u=>{const r=Number((S.d.cfg&&S.d.cfg.refund_fee_rate)||0.007);return '<h2>退卡(学习金退款)</h2><p class="muted small">按余额退款,扣 '+(r*100).toFixed(1)+'% 手续费。<b>请先在微信或支付宝里把钱退给用户,再在这里记账。</b>当前余额:'+yuan(u.wallet)+'</p><p class="muted small"><b>此面板只记账已在外部渠道完成的退款，不会发起原路退款，也不是退款、争议或补偿审批。</b>这里不记录案件证据、审批人或额度，也没有大额二次复核；外部退款未核实，或属于争议/补偿时，请停止，不要在这里记账。</p><div class="row"><div class="f"><label for="rf">退款金额(元)</label><input id="rf" type="number" min="0" step="0.01" placeholder="不超过余额"></div><div class="f" style="flex:2"><label for="rfn">备注</label><input id="rfn" placeholder="例如 用户申请退卡,微信原路退回"></div><div class="f" style="flex:0"><button class="btn danger" data-act="refund" data-id="'+u.id+'">记账退卡</button></div></div>'};const topupPanel=u=>{return '<h2>充值学习金</h2><p class="muted small">学员已经把钱转给公司(微信、支付宝或银行)后,在这里给他入账。<b>请先核对到账,再入账。</b>同一次提交重复点击也只入账一次;每笔都会记下是谁操作的。</p><div class="row"><div class="f"><label for="tpa">充值金额(元)</label><input id="tpa" type="number" min="0.01" max="100000" step="0.01" placeholder="例如 300"></div><div class="f" style="flex:2"><label for="tpn">备注(必填)</label><input id="tpn" maxlength="200" placeholder="例如 微信转账 ¥300 转账单号末4位 1234"></div><div class="f" style="flex:0"><button class="btn" data-act="walletTopup" data-id="'+u.id+'">入账</button></div></div>'};const cfgCard=()=>{const c=S.d.cfg||{};const on=!!c.payment_test_mode;return '<h2>支付设置</h2><div class="card"><div class="row"><div class="f" style="flex:3"><b>内测支付:'+(on?'<span class="tag warn">开启中</span>':'<span class="tag ok">已关闭</span>')+'</b><div class="muted small">开启时,App 里的“充值”和“购买课时包”是模拟支付,不扣真实款项。<b>正式收款前必须关闭。</b>关闭后,在微信、支付宝接通之前,用户无法在 App 内付款,只能用兑换码,或由你在后台发放课时包。</div><div class="muted small" style="margin-top:6px">学习金单次充值范围 '+yuan(c.topup_min_cny)+' 至 '+yuan(c.topup_max_cny)+';退卡手续费 '+(Number(c.refund_fee_rate||0)*100).toFixed(1)+'%</div></div><div class="f" style="flex:0"><button class="btn '+(on?'danger':'ghost')+'" data-act="testmode" data-v="'+(on?'0':'1')+'">'+(on?'关闭内测支付':'开启内测支付')+'</button></div></div></div>'};const TAGL={cyrillic:'教西里尔字母',arabic:'教阿拉伯字母',speaking:'口语为主',beginner:'零基础',daily:'日常口语',business:'商务',kids:'儿童',hsk:'HSK',exam:'考试',trade:'贸易'};const tags=a=>(a||[]).map(k=>'<span class="tag'+(k==='cyrillic'?' ok':'')+'">'+esc(TAGL[k]||k)+'</span>').join(' ');
+
+/* ---------- views ---------- */
+const REFUNDS=window.TIL7AdminRefunds&&window.TIL7AdminRefunds.enabled(CFG)?window.TIL7AdminRefunds.create({rpc,newId:()=>crypto.randomUUID()}):null;
+const DISPUTES=window.TIL7AdminDisputes&&window.TIL7AdminDisputes.enabled(CFG)?window.TIL7AdminDisputes.create({rpc}):null;
+const MATERIALS=window.TIL7AdminMaterials&&window.TIL7AdminMaterials.enabled(CFG)?window.TIL7AdminMaterials.create({rpc,newId:()=>crypto.randomUUID()}):null;
+const TABS=[['overview','概览'],['teachers','老师'],['codes','兑换码'],['grant','发课时包 / 查用户'],['packs','课时包设置'],['orders','订单'],...(REFUNDS?[['refunds','退款']]:[]),...(MATERIALS?[['materials','公共教材']]:[]),...(DISPUTES?[['disputes','课程争议']]:[]),['payouts','老师结算'],['reports','举报'],['langs','语言与国家'],['support','反馈与注销']];
+function shell(body){
+  const pend=S.d.pending||0;
+  return '<div class="hdr"><span class="logo">til<b>7</b></span><span class="muted">管理后台</span><span class="sp"></span><span class="muted small">'+esc(S.user.email||'')+'</span><button class="btn ghost sm" data-act="logout">退出</button></div>'+
+   '<div class="layout"><nav class="nav" aria-label="main">'+TABS.filter(t=>!window.TIL7AdminMfa||window.TIL7AdminMfa.tabAllowed(S.access,t[0])).map(t=>'<button data-act="tab" data-v="'+t[0]+'" aria-current="'+(S.tab===t[0])+'">'+t[1]+(t[0]==='teachers'&&pend?'<span class="badge">'+pend+'</span>':'')+(t[0]==='reports'&&S.d.openReports?'<span class="badge">'+S.d.openReports+'</span>':'')+'</button>').join('')+'</nav><main>'+body+'</main></div>';
+}
+function loginView(msg){
+  return '<div class="login"><div class="logo" style="font-size:34px;margin-bottom:6px">til<b>7</b></div><p class="muted">管理后台</p>'+
+   '<div class="f"><label for="em">邮箱</label><input id="em" type="email" autocomplete="username" value="'+esc(S.email||'')+'"></div>'+
+   '<div class="f"><label for="pw">密码</label><input id="pw" type="password" autocomplete="current-password"></div>'+
+   (msg?'<p class="err">'+esc(msg)+'</p>':'')+'<button class="btn" data-act="login">登录</button></div>';
+}
+function noAccess(){return '<div class="login"><h1>没有权限</h1><p class="muted">当前账号('+esc(S.user.email||'')+')不是管理员。</p><button class="btn ghost" data-act="logout">退出登录</button></div>'}
+
+function optPacks(sel,onlyActive){return (S.d.packs||[]).filter(p=>!onlyActive||p.active).map(p=>'<option value="'+p.id+'"'+(p.id===sel?' selected':'')+'>'+esc(p.name_zh)+'('+p.credits+' 节 / '+yuan(p.price_cny)+(p.active?'':' / 已停用')+')</option>').join('')}
+
+const V={
+disputes(){return DISPUTES?window.TIL7AdminDisputes.view(DISPUTES.state(),{esc,dt}):''},
+materials(){return MATERIALS?window.TIL7AdminMaterials.view(MATERIALS.state(),{esc,dt}):''},
+refunds(){return REFUNDS?window.TIL7AdminRefunds.view(REFUNDS.state(),{esc,dt,me:S.user&&S.user.id}):''},
+overview(){
+  const s=S.d.stats||{},c=S.d.counts||{};
+  const cards=[['平台累计收入',yuan(s.platform_revenue)],['预收款(未确认收入)',yuan(s.deferred_revenue)],['老师待结算',yuan(s.teacher_owed)],['注册用户',c.users],['已上架老师',c.teachers],['待审核老师',s.pending_teachers],['未使用兑换码',c.unused],['即将开始的课',c.upcoming]];
+  return '<h1>概览</h1><p class="muted small">预收款是学员已买但还没上的课时对应的钱,课上完才算收入;过期未用的部分按平台规则计入收入。</p>'+financeBoundary()+'<div class="grid" style="margin-top:12px">'+
+   cards.map(x=>'<div class="card stat"><small>'+x[0]+'</small><b>'+esc(x[1]==null?'—':x[1])+'</b></div>').join('')+'</div>'+cfgCard();
+},
+teachers(){
+  const apPanel=a=>{const ap=S.d.ap;if(!ap||ap.id!==a.user_id)return '';return '<div class="card" style="margin-top:10px;border-color:#1a7f37"><b>确认通过这位老师</b><div class="muted small">已锁定刚核对的申请版本 '+esc(String(ap.version).slice(0,8))+'。资料若在此期间被老师修改，通过会被拒绝，需要重新核对。身份证件和试讲目前线下完成，请在备注里写清楚核对了什么。通过后老师立即上架，学生可以预约。</div><label for="ap-note">核验与试讲备注（必填，4–500 字）</label><input id="ap-note" maxlength="500" value="'+esc(ap.note||'')+'" placeholder="例如 12-02 视频核对护照本人一致，试讲 25 分钟通过（ops）"><div style="margin-top:8px;display:flex;gap:8px"><button class="btn sm" data-act="tapprove" data-id="'+a.user_id+'">确认通过并上架</button><button class="btn ghost sm" data-act="tapprove-cancel">取消</button></div></div>'};
+  const apps=S.d.apps||[],all=S.d.tlist||[];
+  const rv=!!(S.d.cfg&&S.d.cfg.require_verified);
+  return '<h1>老师</h1><p><a href="index.html#/tutorReviews">打开新版只读审核队列、案件详情与原回执</a></p><div class="card"><div class="row"><div class="f" style="flex:3"><b>实名核验:'+(rv?'<span class="tag ok">必须核验才能上架</span>':'<span class="tag warn">未强制</span>')+'</b><div class="muted small">第一版审核：点「核对并通过」会锁定老师当前提交的申请版本；身份证件与试讲在线下完成，并在备注里写明，通过后老师立即上架。需要审核员授权与二次验证。强制开关沿用历史标记，开启会隐藏未标记老师。</div></div><div class="f" style="flex:0"><button class="btn '+(rv?'ghost':'')+'" data-act="reqver" data-v="'+(rv?'0':'1')+'">'+(rv?'关闭强制':'开启强制')+'</button></div></div></div><h2>待审核申请</h2>'+(apps.length?apps.map(a=>'<div class="card"><b>'+esc(a.name)+'</b> <span class="muted small">'+esc(a.email||'')+' · '+esc(a.country)+' · '+esc(a.tz)+'</span><div class="small">证件姓名:'+(a.real_name?'<b>'+esc(a.real_name)+'</b>':'<span class="err">未填写</span>')+'</div><div>'+esc(langs(a.languages))+'</div><div style="margin:4px 0">'+tags(a.tags)+'</div><div class="muted">'+esc(a.bio||'')+'</div>'+(a.video_url?'<div><a href="'+esc(a.video_url)+'" target="_blank" rel="noopener noreferrer">'+esc(a.video_url)+'</a></div>':'')+
+     '<div style="margin-top:10px;display:flex;gap:8px"><button class="btn sm" data-act="tapprove-check" data-id="'+a.user_id+'">核对并通过</button><button class="btn ghost sm" disabled title="旧审批入口停用" data-act="tstatus" data-id="'+a.user_id+'" data-v="rejected">拒绝</button></div>'+apPanel(a)+'</div>').join(''):'<p class="muted">没有待审核的申请。</p>')+
+   '<h2>全部老师与课酬</h2><p class="muted small">课酬是每 25 分钟老师拿到的钱;学员价是学员每 25 分钟付的钱,平台收入 = 学员价 − 课酬(学员价留空保存 = 恢复默认:课酬 + 平台费)。体验课时只能用于“体验课:可用”的老师,老师拿固定的体验课酬。修改后只对之后的预约生效。</p><div class="card scroll"><table><thead><tr><th>老师</th><th>状态</th><th>已上课</th><th>课酬 / 25 分钟(元)</th><th>学员价 / 25 分钟(元)</th><th>体验课</th><th></th></tr></thead><tbody>'+
+   all.map(t=>'<tr><td><b>'+esc(t.name)+'</b><br><span class="muted small">'+esc(t.email||'')+'</span><br><span class="small">证件姓名:'+(t.real_name?esc(t.real_name):'<span class="err">未填写</span>')+'</span><br>'+(t.id_verified_at?'<span class="tag ok">历史核验 '+dt(t.id_verified_at)+'</span>':'<span class="tag warn">未核验</span>')+(t.id_verified_note?'<div class="muted small">'+esc(t.id_verified_note)+'</div>':'')+'</td><td>'+tag(t.status)+'</td><td>'+t.lessons_count+'</td><td><input id="pay-'+t.user_id+'" type="number" min="0" max="500" step="1" value="'+Number(t.payout_cny)+'" style="width:90px"></td><td><input id="pr-'+t.user_id+'" type="number" min="0" max="1000" step="1" value="'+Number(t.price25)+'" style="width:90px"></td><td><button class="btn ghost sm" data-act="trialok" data-id="'+t.user_id+'" data-v="'+(t.trial_eligible?'0':'1')+'">'+(t.trial_eligible?'可用 · 点此关闭':'不可用 · 点此开启')+'</button></td><td style="white-space:nowrap"><button class="btn sm" data-act="payout" data-id="'+t.user_id+'">保存课酬</button> <button class="btn sm" data-act="price" data-id="'+t.user_id+'">保存学员价</button> <button class="btn ghost sm" disabled title="可信身份核验尚未接入" data-act="verify" data-id="'+t.user_id+'" data-v="'+(t.id_verified_at?'0':'1')+'">'+(t.id_verified_at?'取消核验':'标记已核验')+'</button> '+
+     (t.status==='approved'?'<button class="btn ghost sm" disabled title="旧审批入口停用" data-act="tstatus" data-id="'+t.user_id+'" data-v="suspended">暂停</button>':'')+(t.status==='suspended'?'<button class="btn ghost sm" disabled title="旧审批入口停用" data-act="tstatus" data-id="'+t.user_id+'" data-v="approved">恢复</button>':'')+'</td></tr>').join('')+'</tbody></table></div>';
+},
+codes(){
+  const list=S.d.codes||[],f=S.d.codeFilter||'';
+  return '<h1>兑换码</h1><div class="card"><div class="row"><div class="f" style="flex:2"><label for="cp">课时包</label><select id="cp">'+optPacks(S.d.codePack,true)+'</select></div><div class="f" style="max-width:120px"><label for="cn">数量</label><input id="cn" type="number" min="1" max="200" value="1"></div><div class="f" style="flex:2"><label for="cnote">备注(如:张三 微信转账 ¥269)</label><input id="cnote"></div><div class="f" style="flex:0"><button class="btn" data-act="mkcodes">生成</button></div></div>'+
+   (S.d.newCodes?'<p class="small muted">刚生成的兑换码(请复制后发给学员):</p><div class="codes" id="newcodes">'+esc(S.d.newCodes.join('\n'))+'</div><p><button class="btn ghost sm" data-act="copycodes">复制全部</button></p>':'')+'</div>'+
+   '<h2>兑换码列表</h2><div class="row" style="margin-bottom:8px"><div class="f" style="max-width:200px;flex:0"><select id="cf" data-act="codefilter"><option value="">全部</option><option value="unused"'+(f==='unused'?' selected':'')+'>未使用</option><option value="redeemed"'+(f==='redeemed'?' selected':'')+'>已兑换</option><option value="void"'+(f==='void'?' selected':'')+'>已作废</option></select></div></div>'+
+   '<div class="card scroll"><table><thead><tr><th>兑换码</th><th>课时包</th><th>状态</th><th>备注</th><th>创建</th><th>兑换人</th><th></th></tr></thead><tbody>'+
+   (list.length?list.map(c=>'<tr><td style="font-family:ui-monospace,monospace">'+esc(c.code)+'</td><td>'+esc(c.pack_name)+'</td><td>'+tag(c.status)+'</td><td>'+esc(c.note||'')+'</td><td>'+dt(c.created_at)+'</td><td>'+esc(c.redeemed_by||'')+(c.redeemed_at?'<br><span class="muted small">'+dt(c.redeemed_at)+'</span>':'')+'</td><td>'+(c.status==='unused'?'<button class="btn ghost sm" data-act="void" data-id="'+esc(c.code)+'">作废</button>':'')+'</td></tr>').join(''):'<tr><td colspan="7" class="muted">没有记录</td></tr>')+'</tbody></table></div>';
+},
+grant(){
+  const u=S.d.found;
+  let found='';
+  if(u){
+    found=u.found?('<div class="card"><b>'+esc(u.name)+'</b> '+(u.is_teacher?'<span class="tag">老师</span>':'')+'<div class="muted small">'+esc(u.email||'')+' '+esc(u.phone||'')+' · 目标:'+esc(u.goal||'未填')+' · '+(u.adult?'已确认 18+':'未确认 18+')+'</div><div style="margin-top:8px">学习金余额:<b>'+yuan(u.wallet)+'</b></div>'+
+      '<h2 style="margin-top:14px">课时</h2>'+(u.credits.length?'<table><thead><tr><th>课时包</th><th>剩余 / 总数</th><th>到期</th><th>状态</th></tr></thead><tbody>'+u.credits.map(c=>'<tr><td>'+esc(c.pack)+'</td><td>'+c.left+' / '+c.total+'</td><td>'+dt(c.expires_at)+'</td><td>'+tag(c.status)+'</td></tr>').join('')+'</tbody></table>':'<p class="muted">没有课时包。</p>')+
+      '<h2>最近的课</h2>'+(u.lessons.length?'<table><thead><tr><th>时间</th><th>老师</th><th>时长</th><th>状态</th></tr></thead><tbody>'+u.lessons.map(l=>'<tr><td>'+dt(l.starts_at)+'</td><td>'+esc(l.teacher)+'</td><td>'+l.minutes+' 分钟</td><td>'+tag(l.status)+'</td></tr>').join('')+'</tbody></table>':'<p class="muted">没有预约记录。</p>')+topupPanel(u)+refundPanel(u)+'</div>'):'<p class="err">没有找到这个用户(邮箱或手机号需要是他已经注册过的)。</p>';
+  }
+  return '<h1>发课时包 / 查用户</h1><div class="card"><div class="row"><div class="f" style="flex:2"><label for="gu">用户的手机号或邮箱</label><input id="gu" value="'+esc(S.d.ident||'')+'" placeholder="例如 13800000000 或 a@b.com"></div><div class="f" style="flex:0"><button class="btn ghost" data-act="finduser">查询</button></div></div></div>'+found+
+   '<h2>直接发放课时包</h2><p class="muted small">学员已经转账、不需要兑换码时用这个。发放后学员马上在 App 里看到课时。</p><div class="card"><div class="row"><div class="f" style="flex:2"><label for="gp">课时包</label><select id="gp">'+optPacks(S.d.grantPack,true)+'</select></div><div class="f" style="flex:2"><label for="gnote">备注</label><input id="gnote" placeholder="例如 微信转账 ¥269 单号 …"></div><div class="f" style="flex:0"><button class="btn" data-act="grant">发放</button></div></div><p class="muted small">发放给上面查询到的用户:'+(u&&u.found?'<b>'+esc(u.name)+'</b>':'请先查询')+'</p></div>';
+},
+packs(){
+  const ps=S.d.packs||[];
+  const row=p=>'<tr data-pid="'+(p?p.id:'new')+'"><td><input class="pz" value="'+esc(p?p.name_zh:'')+'" placeholder="中文名"></td><td><input class="pe" value="'+esc(p?p.name_en:'')+'" placeholder="English"></td><td><input class="pc" type="number" min="1" value="'+(p?p.credits:5)+'" style="width:70px"></td><td><input class="pp" type="number" min="0" step="0.01" value="'+(p?Number(p.price_cny):0)+'" style="width:90px"></td><td><input class="pd" type="number" min="1" value="'+(p?p.valid_days:90)+'" style="width:80px"></td><td><select class="pa"><option value="1"'+(!p||p.active?' selected':'')+'>启用</option><option value="0"'+(p&&!p.active?' selected':'')+'>停用</option></select></td><td>'+(p?(p.is_trial?'<span class="tag warn">体验课</span> ':''):'<label style="display:inline"><input class="pt" type="checkbox" style="width:auto"> 体验课</label> ')+'<button class="btn sm" data-act="savepack">'+(p?'保存':'新增')+'</button></td></tr>';
+  return '<h1>课时包设置</h1><p class="muted small">价格、课时数、有效期都在这里改。修改只影响之后新生成的兑换码和新发放的课时包,已经发出的不变。系统里只能有一个启用中的体验课。</p><div class="card scroll"><table><thead><tr><th>中文名</th><th>英文名</th><th>课时数</th><th>价格(元)</th><th>有效期(天)</th><th>状态</th><th></th></tr></thead><tbody>'+ps.map(row).join('')+row(null)+'</tbody></table></div>';
+},
+reports(){
+  const rs=S.d.reports||[];
+  const RL={harassment:'骚扰或不当言行',offplatform:'要求私下线下见面/站外联系',privacy:'索要隐私信息',inappropriate:'不当内容',fraud:'欺诈或违规收费',other:'其他'};
+  const RS={open:['待处理','warn'],handled:['已处理','ok'],dismissed:['已驳回','']};
+  return '<h1>举报</h1><p class="muted small">学员和老师都可以在 App 里举报。涉及人身安全或违法的,请立即联系对方并保留聊天记录;需要时可以直接"处理并暂停老师"。</p>'+
+   (rs.length?rs.map(r=>'<div class="card" data-rid="'+r.id+'"><div><span class="tag '+(RS[r.status]||['',''])[1]+'">'+esc((RS[r.status]||[r.status])[0])+'</span> <b>'+esc(RL[r.reason]||r.reason)+'</b> <span class="muted small">'+dt(r.created_at)+'</span></div>'+
+     '<div class="small" style="margin:4px 0">举报人:'+esc(r.reporter)+' → 被举报:<b>'+esc(r.target)+'</b>'+(r.target_is_teacher?' <span class="tag">老师 · '+esc((ST[r.target_status]||[r.target_status])[0])+'</span>':'')+'</div>'+
+     (r.detail?'<div style="white-space:pre-wrap">'+esc(r.detail)+'</div>':'<div class="muted small">没有补充说明</div>')+
+     (r.status==='open'?'<div class="row" style="margin-top:10px"><div class="f" style="flex:2"><label>处理备注</label><input class="rn" placeholder="例如 已联系老师并警告"></div><div class="f" style="flex:0;white-space:nowrap"><button class="btn sm" data-act="resolve" data-id="'+r.id+'" data-v="handled">已处理</button> <button class="btn ghost sm" data-act="resolve" data-id="'+r.id+'" data-v="dismissed">驳回</button>'+(r.target_is_teacher&&r.target_status==='approved'?' <button class="btn danger sm" data-act="resolve" data-id="'+r.id+'" data-v="suspend">处理并暂停老师</button>':'')+'</div></div>':(r.admin_note?'<div class="muted small" style="margin-top:6px">备注:'+esc(r.admin_note)+'</div>':''))+'</div>').join(''):'<p class="muted">没有举报记录。</p>');
+},
+langs(){  const ls=S.d.langs||[],cs=S.d.countries||[],st=S.d.lstats||{};
+  const lrow=l=>'<tr data-code="'+(l?l.code:'new')+'"><td>'+(l?'<b>'+esc(l.code)+'</b>':'<input class="lc" maxlength="3" placeholder="如 fr" style="width:60px">')+'</td><td><input class="lz" value="'+esc(l?l.name_zh:'')+'" placeholder="中文名" style="width:100px"></td><td><input class="ln" value="'+esc(l?l.name_native:'')+'" placeholder="本语言写法" style="width:110px"></td><td><input class="lb" value="'+esc(l?l.blurb:'')+'" placeholder="首页小字(可空)" maxlength="60"></td><td><input class="ls" type="checkbox" style="width:auto"'+(l&&l.has_scripts?' checked':'')+'></td><td><input class="lo" type="number" value="'+(l?l.sort:100)+'" style="width:70px"></td><td>'+(l?(st[l.code]||0):'')+'</td><td><select class="la" style="min-width:96px"><option value="1"'+(l&&l.active?' selected':'')+'>已开放</option><option value="0"'+(!l||!l.active?' selected':'')+'>未开放</option></select></td><td><button class="btn sm" data-act="savelang" style="white-space:nowrap">'+(l?'保存':'新增')+'</button></td></tr>';
+  const crow=c=>'<tr data-code="'+(c?c.code:'new')+'"><td>'+(c?'<b>'+esc(c.code)+'</b>':'<input class="cc" maxlength="2" placeholder="如 FR" style="width:60px">')+'</td><td><input class="cz" value="'+esc(c?c.name_zh:'')+'" placeholder="中文名" style="width:140px"></td><td><input class="ct" value="'+esc(c?c.tz:'')+'" placeholder="如 Europe/Paris" style="width:170px"></td><td><input class="co" type="number" value="'+(c?c.sort:100)+'" style="width:70px"></td><td><select class="ca" style="min-width:96px"><option value="1"'+(c&&c.active?' selected':'')+'>已开放</option><option value="0"'+(!c||!c.active?' selected':'')+'>未开放</option></select></td><td><button class="btn sm" data-act="savecountry" style="white-space:nowrap">'+(c?'保存':'新增')+'</button></td></tr>';
+  return '<h1>语言与国家</h1><p class="muted small">"已开放"的语言会在 App 首页出现独立板块、在约课页出现筛选按钮,老师也才能申请教这门语言;"已开放"的国家才会出现在老师申请的所在地里。新语言先"未开放"建好,等老师和课程都准备好了再开放。已经开放的语言如果再关闭,已有老师和课程不受影响,只是学员看不到。</p>'+
+   '<h2>语言</h2><div class="card scroll"><table><thead><tr><th>代码</th><th>中文名</th><th>本语言写法</th><th>首页小字</th><th>有文字分类</th><th>排序</th><th>已上架老师</th><th>状态</th><th></th></tr></thead><tbody>'+ls.map(lrow).join('')+lrow(null)+'</tbody></table></div>'+
+   '<p class="muted small">"有文字分类"只给哈萨克语用(西里尔/阿拉伯字母标签),其他语言不要勾。</p>'+
+   '<h2>国家 / 地区</h2><div class="card scroll"><table><thead><tr><th>代码</th><th>中文名</th><th>时区</th><th>排序</th><th>状态</th><th></th></tr></thead><tbody>'+cs.map(crow).join('')+crow(null)+'</tbody></table></div>';
+},
+orders(){
+  const o=S.d.orders||[];
+  return '<h1>订单</h1>'+financeBoundary()+'<div class="card scroll"><table><thead><tr><th>时间</th><th>用户</th><th>课时包</th><th>金额</th><th>方式</th><th>参考</th></tr></thead><tbody>'+(o.length?o.map(x=>'<tr><td>'+dt(x.created_at)+'</td><td>'+esc(x.user_name)+'</td><td>'+esc(x.pack_name)+'</td><td>'+yuan(x.price_cny)+'</td><td>'+esc({redeem:'兑换码',manual:'后台发放',wechat:'微信',alipay:'支付宝',iap:'苹果内购',test:'内测支付'}[x.channel]||x.channel)+'</td><td class="muted small">'+esc(x.ref||'')+'</td></tr>').join(''):'<tr><td colspan="6" class="muted">还没有订单</td></tr>')+'</tbody></table></div>'+payTable();
+},
+payouts(){
+  const o=S.d.owed||[];
+  return '<h1>老师结算</h1>'+financeBoundary()+'<p class="muted small">给老师打款后,在这里记录。金额不能超过待结算。</p><div class="card scroll"><table><thead><tr><th>老师</th><th>待结算</th><th>本次打款(元)</th><th></th></tr></thead><tbody>'+(o.length?o.map(x=>'<tr><td><b>'+esc(x.name)+'</b><br><span class="muted small">'+esc(x.email||'')+'</span></td><td><b>'+yuan(x.earnings)+'</b></td><td><input id="po-'+x.user_id+'" type="number" min="0" step="0.01" value="'+Number(x.earnings)+'" style="width:120px"></td><td><button class="btn sm" data-act="record" data-id="'+x.user_id+'">记为已打款</button></td></tr>').join(''):'<tr><td colspan="4" class="muted">现在没有待结算的课酬</td></tr>')+'</tbody></table></div>';
+},
+support(){
+  const fb=S.d.feedback||[],dl=S.d.deletions||[];
+  return '<h1>反馈与注销</h1><h2>注销账号申请</h2><p class="muted small">苹果要求处理注销申请。处理时在 Supabase 的 Authentication → Users 里删除该用户(涉及有预约记录的账号需先确认财务数据),再在这里标记为已处理。</p><div class="card scroll"><table><thead><tr><th>用户</th><th>手机</th><th>申请时间</th><th>状态</th><th></th></tr></thead><tbody>'+
+   (dl.length?dl.map(d=>'<tr><td>'+esc(d.name)+'</td><td>'+esc(d.phone||'')+'</td><td>'+dt(d.requested_at)+'</td><td>'+tag(d.status)+'</td><td>'+(d.status==='pending'?'<button class="btn sm" data-act="delstatus" data-id="'+d.user_id+'" data-v="done">标记已处理</button> <button class="btn ghost sm" data-act="delstatus" data-id="'+d.user_id+'" data-v="cancelled">撤销</button>':'')+'</td></tr>').join(''):'<tr><td colspan="5" class="muted">没有申请</td></tr>')+'</tbody></table></div>'+
+   '<h2>用户反馈</h2>'+(fb.length?fb.map(f=>'<div class="card"><div class="muted small">'+dt(f.created_at)+' · '+esc(f.name||'匿名')+(f.contact?' · '+esc(f.contact):'')+'</div><div style="white-space:pre-wrap">'+esc(f.message)+'</div></div>').join(''):'<p class="muted">没有反馈</p>');
+}};
+
+function render(){
+  const root=$('#app');
+  if(!S.user){root.innerHTML=loginView(S.err);return}
+  if(!S.admin){root.innerHTML=noAccess();return}
+  if(S.mfa){root.innerHTML=window.TIL7AdminMfa.view(S.mfa,{esc});return}
+  root.innerHTML=shell(S.loading?'<p class="muted">加载中…</p>':(S.err?'<p class="err">'+esc(S.err)+'</p>':'')+(V[S.tab]?V[S.tab]():''));
+}
+
+/* ---------- data loading ---------- */
+const LOAD={
+async disputes(){if(DISPUTES){await DISPUTES.load();const e=DISPUTES.state().error;if(e)throw Error(e);}},
+async materials(){if(MATERIALS){await MATERIALS.load();const e=MATERIALS.state().error;if(e)throw Error(e);}},
+async refunds(){if(REFUNDS){await REFUNDS.load();const e=REFUNDS.state().error;if(e)throw Error(e);}},
+async overview(){
+  const [stats,users,teachers,unused,up]=await Promise.all([rpc('admin_stats'),sb.from('profiles').select('id',{count:'exact',head:true}),sb.from('teacher_profiles').select('user_id',{count:'exact',head:true}).eq('status','approved'),rpc('admin_list_codes',{p_status:'unused',p_limit:500}),sb.from('bookings').select('id',{count:'exact',head:true}).eq('status','confirmed').gt('ends_at',new Date().toISOString())]);
+  S.d.stats=stats;S.d.pending=stats.pending_teachers;S.d.counts={users:users.count,teachers:teachers.count,unused:(unused||[]).length,upcoming:up.count};S.d.cfg=await q(sb.from('platform_settings').select('*').eq('id',1).maybeSingle());
+},
+async teachers(){const [apps,all,cfg]=await Promise.all([rpc('admin_teacher_applications',{p_status:'pending'}),rpc('admin_teacher_list'),q(sb.from('platform_settings').select('*').eq('id',1).maybeSingle())]);S.d.apps=apps;S.d.tlist=all;S.d.cfg=cfg;S.d.pending=(apps||[]).length},
+async reports(){S.d.reports=await rpc('admin_list_reports',{p_status:null});S.d.openReports=(S.d.reports||[]).filter(r=>r.status==='open').length},
+async codes(){S.d.packs=await q(sb.from('lesson_packs').select('*').order('sort'));S.d.codes=await rpc('admin_list_codes',{p_status:S.d.codeFilter||null,p_limit:200})},
+async grant(){S.d.packs=await q(sb.from('lesson_packs').select('*').order('sort'));S.d.cfg=await q(sb.from('platform_settings').select('*').eq('id',1).maybeSingle())},
+async packs(){S.d.packs=await q(sb.from('lesson_packs').select('*').order('sort'))},
+async langs(){const [l,c,st]=await Promise.all([q(sb.from('languages').select('*').order('sort')),q(sb.from('countries').select('*').order('sort')),rpc('admin_language_stats')]);S.d.langs=l;S.d.countries=c;S.d.lstats=st||{};l.forEach(x=>{LANG[x.code]=x.name_zh})},
+async orders(){
+  const o=await q(sb.from('orders').select('*').order('created_at',{ascending:false}).limit(100));
+  const ids=[...new Set(o.map(x=>x.user_id))];
+  const ps=ids.length?await q(sb.from('profiles').select('id,display_name').in('id',ids)):[];
+  const nm={};ps.forEach(p=>nm[p.id]=p.display_name);
+  S.d.orders=o.map(x=>Object.assign({},x,{user_name:nm[x.user_id]||'—'}));const pp=await q(sb.from('payments').select('*').order('created_at',{ascending:false}).limit(100));const pids=[...new Set(pp.map(x=>x.user_id))].filter(i=>!(i in nm));if(pids.length){(await q(sb.from('profiles').select('id,display_name').in('id',pids))).forEach(p=>nm[p.id]=p.display_name)}S.d.pays=pp.map(x=>Object.assign({},x,{user_name:nm[x.user_id]||'—'}));
+},
+async payouts(){S.d.owed=await rpc('admin_teacher_balances')},
+async support(){const [fb,dl]=await Promise.all([rpc('admin_list_feedback',{p_limit:100}),rpc('admin_list_deletions')]);S.d.feedback=fb;S.d.deletions=dl}
+};
+async function open(tab){
+  S.tab=tab;S.loading=true;S.err='';render();
+  try{await LOAD[tab]()}catch(e){S.err=em(e)}
+  S.loading=false;render();
+}
+async function afterLogin(session){
+  S.user=session?session.user:null;S.admin=false;S.err='';
+  if(!S.user){render();return}
+  try{const p=await q(sb.from('profiles').select('is_admin').eq('id',S.user.id).maybeSingle());S.admin=!!(p&&p.is_admin)}catch(e){S.err=em(e)}
+  S.access=null;S.mfa=null;
+  if(S.admin&&window.TIL7AdminMfa){
+    try{S.access=await rpc('my_staff_access')}catch(e){S.access=null}
+    if(window.TIL7AdminMfa.needsMfa(S.access)){try{S.mfa=await window.TIL7AdminMfa.prepare(sb.auth)}catch(e){S.mfa={error:window.TIL7AdminMfa.error(e)}}render();return}
+  }
+  if(S.admin){try{const t=await rpc('admin_stats');S.d.pending=t.pending_teachers}catch(e){}try{S.d.openReports=await rpc('admin_open_reports')}catch(e){}open('overview')}else render();
+}
+
+/* ---------- actions ---------- */
+async function guard(fn){try{await fn()}catch(e){toast(em(e))}}
+document.addEventListener('click',function(e){
+  const el=e.target.closest('[data-act]');if(!el||el.tagName==='SELECT')return;
+  const a=el.dataset.act,id=el.dataset.id,v=el.dataset.v;
+  const row=el.closest('tr');
+  switch(a){
+    case 'login':guard(async()=>{S.email=($('#em').value||'').trim();const r=await sb.auth.signInWithPassword({email:S.email,password:$('#pw').value||''});if(r.error){S.err='邮箱或密码不正确';render();return}S.err=''}); break;
+    case 'logout':guard(async()=>{await sb.auth.signOut()});break;
+    case 'tab':if(window.TIL7AdminMfa&&!window.TIL7AdminMfa.tabAllowed(S.access,v)){toast('当前角色没有这个页面的权限');break}open(v);break;
+    case 'mfa-verify':if(S.mfa&&S.mfa.factorId&&!S.mfa.busy){const code=($('#mfa-code').value||'').trim();S.mfa={...S.mfa,busy:true,error:''};render();window.TIL7AdminMfa.verify(sb.auth,S.mfa.factorId,code).then(async()=>{S.mfa=null;const r=await sb.auth.getSession();afterLogin(r.data.session)}).catch(e=>{S.mfa={...S.mfa,busy:false,error:window.TIL7AdminMfa.error(e)};render()})}break;
+    case 'dp-refund':case 'dp-release':if(DISPUTES){const n=document.getElementById('dp-note-'+id);DISPUTES.resolve(id,a==='dp-refund'?'refund_student':'release',n?n.value:'').then(st=>{render();if(!st.error)toast(a==='dp-refund'?'已全额退回学生':'已解除冻结并结算');});}break;
+    case 'pm-create':if(MATERIALS){const fl=$('#pm-file').files&&$('#pm-file').files[0];const form={title:$('#pm-title').value,language:$('#pm-lang').value.trim().toLowerCase(),level:$('#pm-level').value,source:$('#pm-source').value,holder:$('#pm-holder').value,license:$('#pm-license').value,expires:$('#pm-expires').value,note:$('#pm-note').value};
+      const go=file=>MATERIALS.create(form,file).then(st=>{render();if(!st.error)toast('已保存为草稿');});
+      if(!fl){go(null);break;}const rd=new FileReader();rd.onload=()=>go({type:fl.type,size:fl.size,base64:String(rd.result).split(',')[1]||''});rd.onerror=()=>go(null);rd.readAsDataURL(fl);}break;
+    case 'pm-publish':case 'pm-withdraw':if(MATERIALS)MATERIALS.setStatus(id,a==='pm-publish'?'published':'withdrawn',v).then(st=>{render();if(!st.error)toast(a==='pm-publish'?'已发布':'已下架');});break;
+    case 'rf-cap':if(REFUNDS)REFUNDS.capacity($('#rf-intent').value).then(render);break;
+    case 'rf-user-find':if(REFUNDS)REFUNDS.findUser($('#rf-user').value).then(render);break;
+    case 'rf-pick':if(REFUNDS)REFUNDS.capacity(id).then(render);break;
+    case 'rf-request':if(REFUNDS)REFUNDS.request($('#rf-amount').value,$('#rf-reason').value).then(st=>{render();if(!st.error)toast('已发起退款并冻结，等待另一位管理员复核');});break;
+    case 'rf-approve':case 'rf-reject':if(REFUNDS){const n=document.getElementById('rf-note-'+id);REFUNDS.review(id,a==='rf-approve',v,n?n.value:'').then(st=>{render();if(!st.error)toast(a==='rf-approve'?'已批准，等待渠道处理':'已驳回并解冻');});}break;
+    case 'tstatus':toast('旧审批入口已停用，请等待新版审核案件工作台');break;
+    case 'tapprove-check':guard(async()=>{const q=await rpc('teacher_review_context',{p_user:id});if(!q||!q.evidence||q.evidence.profile.status!=='pending'){toast('申请状态已变化，请刷新');await open('teachers');return}if(q.open_case){toast('这位老师已有审核案件，请在新版工作台处理');return}S.d.ap={id,version:q.application_version,fp:q.fingerprint,req:crypto.randomUUID(),note:''};render();const n=$('#ap-note');if(n)n.focus()});break;
+    case 'tapprove-cancel':S.d.ap=null;render();break;
+    case 'tapprove':guard(async()=>{const ap=S.d.ap;if(!ap||ap.id!==id||ap.busy)return;const note=($('#ap-note').value||'').trim();if(note.length<4){toast('请写明线下核验和试讲情况（至少 4 个字）');return}
+      if(ap.sent!==note){ap.req=crypto.randomUUID();ap.sent=note}ap.note=note;ap.busy=true;
+      try{await rpc('approve_teacher_application_for_reviewer',{p_actor:S.user.id,p_teacher:id,p_version:ap.version,p_fingerprint:ap.fp,p_request:ap.req,p_note:note})}finally{ap.busy=false}
+      S.d.ap=null;toast('已通过，老师已上架');await open('teachers')});break;
+    case 'payout':guard(async()=>{await rpc('admin_set_teacher_payout',{p_user:id,p_amount:Number($('#pay-'+id).value)});toast('课酬已保存')});break;case 'price':guard(async()=>{const raw=$('#pr-'+id).value.trim();await rpc('admin_set_teacher_price',{p_user:id,p_price:raw===''?null:Number(raw)});toast('学员价已保存');await open('teachers')});break;case 'trialok':guard(async()=>{await rpc('admin_set_trial_eligible',{p_user:id,p_ok:v==='1'});toast('已更新');await open('teachers')});break;case 'testmode':guard(async()=>{const on=v==='1';if(!confirm(on?'确认开启内测支付?开启后用户可以用模拟支付充值,不扣真实款项。':'确认关闭内测支付?关闭后用户在 App 内无法付款。'))return;await q(sb.from('platform_settings').update({payment_test_mode:on}).eq('id',1));toast(on?'已开启':'已关闭');await open('overview')});break;case 'walletTopup':guard(async()=>{const u=S.d.found;if(!u||!u.found||u.id!==id)return;const amt=Number($('#tpa').value),note=$('#tpn').value.trim();if(!(amt>0)||amt>100000||Math.round(amt*100)!==amt*100){toast('请填写正确的金额(最多两位小数,不超过 100000)');return}if(note.length<2){toast('请填写备注:谁付的、怎么付的');return}if(!confirm('确认给 '+(u.name||'')+' '+(u.phone||u.email||'')+' 充值学习金 '+yuan(amt)+'?\n备注:'+note+'\n请确认这笔钱已经到公司账上。'))return;const key=id+'|'+amt+'|'+note;if(S.d.topSent!==key){S.d.topReq=crypto.randomUUID();S.d.topSent=key}const r=await rpc('admin_wallet_topup',{p_user:id,p_amount:amt,p_note:note,p_request:S.d.topReq});S.d.topReq=null;S.d.topSent=null;toast((r.replayed?'这笔已经入过账,未重复入账。':'已入账 '+yuan(amt)+'。')+'当前余额 '+yuan(r.balance));S.d.found=await rpc('admin_find_user',{p_ident:S.d.ident});render()});break;case 'refund':guard(async()=>{const amt=Number($('#rf').value);if(!(amt>0)){toast('请填写退款金额');return}const r=Number((S.d.cfg&&S.d.cfg.refund_fee_rate)||0.007);const fee=Math.round(amt*r*100)/100;if(!confirm('确认记账退卡 '+yuan(amt)+'?\n扣手续费 '+yuan(fee)+',实际退给用户 '+yuan(amt-fee)+'。\n请确认已经在微信或支付宝里把这笔钱退给用户。'))return;const x=await rpc('admin_refund_wallet',{p_user:id,p_amount:amt,p_note:$('#rfn').value});toast('已记账,实际退款 '+yuan(x.refund_cny));S.d.found=await rpc('admin_find_user',{p_ident:S.d.ident});render()});break;
+    case 'mkcodes':guard(async()=>{S.d.codePack=$('#cp').value;const c=await rpc('admin_create_codes',{p_pack:$('#cp').value,p_count:Number($('#cn').value),p_note:$('#cnote').value});S.d.newCodes=c;S.d.codes=await rpc('admin_list_codes',{p_status:S.d.codeFilter||null,p_limit:200});toast('已生成 '+c.length+' 个兑换码');render()});break;
+    case 'copycodes':guard(async()=>{await navigator.clipboard.writeText((S.d.newCodes||[]).join('\n'));toast('已复制')});break;
+    case 'void':guard(async()=>{await rpc('admin_void_code',{p_code:id});toast('已作废');S.d.codes=await rpc('admin_list_codes',{p_status:S.d.codeFilter||null,p_limit:200});render()});break;
+    case 'finduser':guard(async()=>{S.d.ident=$('#gu').value;S.d.topReq=null;S.d.topSent=null;S.d.found=await rpc('admin_find_user',{p_ident:S.d.ident});render()});break;
+    case 'grant':guard(async()=>{const ident=($('#gu')?$('#gu').value:S.d.ident)||'';if(!ident.trim()){toast('请先填写用户的手机号或邮箱');return}
+      S.d.grantPack=$('#gp').value;
+      if(!confirm('确认给 '+ident+' 发放这个课时包?'))return;
+      await rpc('admin_grant_pack',{p_user_ident:ident,p_pack:$('#gp').value,p_note:$('#gnote').value});toast('已发放');S.d.ident=ident;S.d.found=await rpc('admin_find_user',{p_ident:ident});render()});break;
+    case 'savepack':guard(async()=>{const g=c=>row.querySelector(c);
+      const pid=row.dataset.pid==='new'?null:row.dataset.pid,tr=g('.pt');
+      await rpc('admin_upsert_pack',{p_id:pid,p_name_zh:g('.pz').value,p_name_en:g('.pe').value,p_credits:Number(g('.pc').value),p_price:Number(g('.pp').value),p_valid_days:Number(g('.pd').value),p_is_trial:pid?(S.d.packs.find(p=>p.id===pid)||{}).is_trial:!!(tr&&tr.checked),p_active:g('.pa').value==='1',p_sort:pid?(S.d.packs.find(p=>p.id===pid)||{}).sort:(S.d.packs.length+1)});
+      toast('已保存');await open('packs')});break;
+    case 'record':guard(async()=>{const amt=Number($('#po-'+id).value);if(!(amt>0)){toast('请填写打款金额');return}if(!confirm('确认记录已向老师打款 '+yuan(amt)+'?'))return;await rpc('admin_record_payout',{p_teacher:id,p_amount:amt,p_note:''});toast('已记录');await open('payouts')});break;
+    case 'verify':toast('旧身份操作已停用，可信身份核验尚未接入');break;
+    case 'reqver':guard(async()=>{const on=v==='1';if(!confirm(on?'确认开启?没有核验的老师将立刻对学员隐藏、无法被预约。请先确认现有老师都已核验。':'确认关闭强制核验?'))return;await rpc('admin_set_require_verified',{p_on:on});toast(on?'已开启':'已关闭');await open('teachers')});break;
+    case 'resolve':guard(async()=>{const card=el.closest('[data-rid]'),note=(card.querySelector('.rn')||{}).value||'',sus=v==='suspend';if(sus&&!confirm('确认暂停这位老师?暂停后学员看不到、也约不了。'))return;await rpc('admin_resolve_report',{p_id:id,p_status:sus?'handled':v,p_note:note,p_suspend:sus});toast('已更新');await open('reports')});break;
+    case 'savelang':guard(async()=>{const g=c=>row.querySelector(c),isNew=row.dataset.code==='new',code=isNew?(g('.lc').value||'').trim().toLowerCase():row.dataset.code;
+      await rpc('admin_save_language',{p_code:code,p_name_zh:g('.lz').value,p_name_native:g('.ln').value,p_blurb:g('.lb').value,p_has_scripts:g('.ls').checked,p_active:g('.la').value==='1',p_sort:Number(g('.lo').value)});
+      toast('已保存');await open('langs')});break;
+    case 'savecountry':guard(async()=>{const g=c=>row.querySelector(c),isNew=row.dataset.code==='new',code=isNew?(g('.cc').value||'').trim().toUpperCase():row.dataset.code;
+      await rpc('admin_save_country',{p_code:code,p_name_zh:g('.cz').value,p_tz:(g('.ct').value||'').trim(),p_active:g('.ca').value==='1',p_sort:Number(g('.co').value)});
+      toast('已保存');await open('langs')});break;
+    case 'delstatus':guard(async()=>{await rpc('admin_set_deletion_status',{p_user:id,p_status:v});toast('已更新');await open('support')});break;
+  }
+});
+document.addEventListener('change',function(e){
+  if(e.target.id==='rf-filter'&&REFUNDS){REFUNDS.filter(e.target.value).then(render);return}
+  if(e.target.id==='cf'){S.d.codeFilter=e.target.value;guard(async()=>{S.d.codes=await rpc('admin_list_codes',{p_status:S.d.codeFilter||null,p_limit:200});render()})}
+});
+document.addEventListener('keydown',function(e){if(e.key==='Enter'&&(e.target.id==='pw'||e.target.id==='em')){const b=document.querySelector('[data-act=login]');if(b)b.click()}if(e.key==='Enter'&&e.target.id==='mfa-code'){const b=document.querySelector('[data-act=mfa-verify]');if(b)b.click()}});
+
+sb.auth.onAuthStateChange(function(ev,session){if(ev==='INITIAL_SESSION'||ev==='TOKEN_REFRESHED')return;setTimeout(()=>afterLogin(session),0)});
+sb.auth.getSession().then(r=>afterLogin(r.data.session)).catch(()=>{S.err='无法连接服务器';render()});
+})();
+</script>
+</body>
+</html>

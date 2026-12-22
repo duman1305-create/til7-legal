@@ -10,10 +10,11 @@
 #   bash install.sh check      检查网页能不能打开
 #
 # 只新增 /etc/nginx/conf.d/til7-site.conf 和 /var/www/til7.com。
+# 2026-12-22 起网站是一对一平台（index.html + assets/），运营后台 admin.til7.com 打开同一目录的 admin.html。
 # 不会动：拆词服务（8080）、课堂的 til7-classroom.conf、LiveKit。
 set -euo pipefail
 
-SITE_HOSTS="${SITE_HOSTS:-til7.com www.til7.com}"
+SITE_HOSTS="${SITE_HOSTS:-til7.com www.til7.com admin.til7.com}"
 PUBLIC_IP="${PUBLIC_IP:-121.43.35.237}"
 CERT_EMAIL="${CERT_EMAIL:-support@til7.com}"
 PIP_INDEX="${PIP_INDEX:-https://mirrors.aliyun.com/pypi/simple/}"
@@ -67,6 +68,9 @@ site_block() { cat <<EOF
   add_header X-Content-Type-Options nosniff always;
   add_header Referrer-Policy strict-origin-when-cross-origin always;
   location /.well-known/acme-challenge/ { root /var/www/acme; }
+  if (\$host = admin.til7.com) { rewrite ^/\$ /admin.html last; }
+  location = /config.js { add_header Cache-Control "no-cache" always; add_header X-Content-Type-Options nosniff always; }
+  location ~* \.(html)\$ { add_header Cache-Control "no-cache" always; add_header X-Content-Type-Options nosniff always; }
   location / { try_files \$uri \$uri/ =404; }
 EOF
 }
@@ -98,7 +102,7 @@ cert() {
   if [ ! -x /opt/certbot/bin/certbot ]; then python3 -m venv /opt/certbot; /opt/certbot/bin/pip install -q -i "$PIP_INDEX" --upgrade pip certbot; fi
   local args=(); for h in $SITE_HOSTS; do args+=(-d "$h"); done
   /opt/certbot/bin/certbot certonly --webroot -w /var/www/acme --cert-name "$CERT_NAME" "${args[@]}" \
-    --non-interactive --agree-tos -m "$CERT_EMAIL" --keep-until-expiring --deploy-hook "systemctl reload nginx"
+    --non-interactive --agree-tos -m "$CERT_EMAIL" --keep-until-expiring --expand --deploy-hook "systemctl reload nginx"
   ok "证书到期：$(openssl x509 -enddate -noout -in "/etc/letsencrypt/live/$CERT_NAME/fullchain.pem" | cut -d= -f2)"
   if ! systemctl list-unit-files til7-certbot.timer >/dev/null 2>&1 || ! systemctl is-enabled --quiet til7-certbot.timer 2>/dev/null; then
     cat > /etc/systemd/system/til7-certbot.service <<'EOF'
@@ -128,7 +132,7 @@ check() {
   say "检查网页"
   local scheme=http; [ -f "/etc/letsencrypt/live/$CERT_NAME/fullchain.pem" ] && scheme=https
   local first; first=$(echo $SITE_HOSTS | awk '{print $1}')
-  for p in / /privacy.html /terms.html /support.html /dict/privacy.html /dict/support.html /keyboard/ /keyboard/privacy.html; do
+  for p in / /config.js /assets/app.mjs /assets/vendor/supabase-2.45.4/supabase.js /admin.html /privacy.html /terms.html /support.html /dict/privacy.html /dict/support.html /keyboard/ /keyboard/privacy.html; do
     code=$(curl -s -o /dev/null -w '%{http_code}' --resolve "$first:80:127.0.0.1" --resolve "$first:443:127.0.0.1" "$scheme://$first$p" || true)
     [ "$code" = 200 ] && ok "$scheme://$first$p 200" || warn "$scheme://$first$p 返回 $code"
   done

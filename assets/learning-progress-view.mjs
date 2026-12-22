@@ -1,0 +1,15 @@
+export function learningProgressView({state:s,esc,stamp,link,zh=true,preview=false,queue=false,studentWorkspace=false}){
+ const tx=(a,b)=>zh?a:b,text=v=>'<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(v)+'</p>',box=(t,b)=>'<section class="panel portal-card"><h2>'+esc(t)+'</h2>'+b+'</section>';
+ const btn=(kind,label,off=false)=>'<button class="btn sm" data-act="portal-progress-'+kind+'"'+(off?' disabled':'')+'>'+esc(label)+'</button>';
+ let html=box(tx('学习记录与作业进度','Learning records & homework progress'),text(tx('按课程结束时间与最新作业统计，不代表出勤、能力评分或结算。已取消及尚未结束课程不计入。每节课只计最新作业版本的最新答案。','Counts reflect lesson end times and latest assignments, not attendance, proficiency or settlement. Cancelled and unfinished lessons are excluded. Each lesson uses its latest assignment and latest answer.')));
+ if(preview)return html+box(tx('只读示例 · 非真实学习数据','Read-only sample · invented learning data'),text(tx('示例：1条课后记录，作业已收到反馈。下节练习建议：旅行问路。','Sample: one post-lesson record with feedback. Next focus: asking for directions.')));
+ html+=(queue?'<section class="panel" id="review-queue-root"></section>':'')+btn('refresh',tx('刷新全部学习记录','Refresh learning records'),!!s?.busy);
+ if(s?.busy)html+=text(tx('正在读取，请稍候。','Loading…'));
+ if(s?.error)html+='<p role="alert">'+tx('记录暂时无法读取；保留上次结果，请刷新后核对。','Records unavailable. Previous results retained; refresh and check.')+'</p>';
+ const p=s?.page;if(!p)return html;
+ const t=p.totals;html+=box(tx('全部记录汇总','All-record totals'),text(tx('有效课后记录 ','Eligible post-lesson records ')+t.courses+tx(' · 已发布总结 ',' · Published summaries ')+t.published)+text(tx('待提交 ','Awaiting answers ')+t.awaiting_submission+tx(' · 待反馈 ',' · Awaiting feedback ')+t.awaiting_feedback+tx(' · 已反馈 ',' · Feedback received ')+t.feedback_ready)+text(tx('汇总覆盖全部记录；历史逐页读取，有更新请刷新。下节建议由老师填写，可在课后复习计划设置内容和日期，尚无自动提醒。','Totals cover all records; history loads by page. Refresh after changes. Next-focus guidance is tutor-authored; use the review plan to set content and date; automatic reminders are unavailable.')));
+ const states={none:tx('未布置作业','No assignment'),awaiting_submission:tx('待学生提交','Awaiting student answer'),awaiting_feedback:tx('待老师反馈','Awaiting tutor feedback'),feedback_ready:tx('已收到反馈','Feedback received')};
+ html+=p.rows.map(r=>box(r.peer_name||tx('课程另一方','Lesson partner'),text(stamp(r.ends_at))+text((r.review_version?tx('已发布总结 v','Published summary v')+r.review_version:tx('等待老师发布总结','Awaiting tutor summary'))+' · '+states[r.homework_state])+(r.next_focus?text(tx('下节练习建议：','Next focus: ')+r.next_focus):'') +(studentWorkspace?link('studentCourseWorkspace','本课学习工作区',r.booking_id):'')+link('reviewPlan',tx('课后复习计划','Post-lesson review plan'),r.booking_id)+link('review',tx('查看课程总结','View summary'),r.booking_id)+(r.review_version?link('homework',tx('查看答案与老师反馈','Answers & tutor feedback'),r.booking_id):''))).join('');
+ if(!p.rows.length)html+=text(tx('还没有可显示的课后学习记录。','No post-lesson records yet.'));
+ return html+btn('more',tx('加载更早的学习记录','Load earlier records'),!!s.busy||!p.next)+(!p.next?text(tx('已显示全部当前可查记录。','All currently available records are shown.')):'');
+}
